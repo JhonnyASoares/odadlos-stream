@@ -13,13 +13,39 @@ app.use(express.static(path.join(__dirname, "public")));
 io.on("connection", (socket) => {
   console.log(`Usuário conectado: ${socket.id}`);
 
+  socket.on("set-nickname", (nickname) => {
+    socket.data.nickname =
+      typeof nickname === "string" ? nickname.trim() : "";
+  });
+
   // Usuário entra em uma sala específica
-  socket.on("join-room", (roomId) => {
+  socket.on("join-room", (data) => {
+    const roomId = typeof data === "string" ? data : data?.roomId;
+    if (typeof roomId !== "string" || !/^[A-Za-z0-9_]+$/.test(roomId)) {
+      socket.emit("join-error", "O nome da sala só pode conter letras, números e _.");
+      return;
+    }
+
+    if (typeof data === "object" && typeof data?.nickname === "string") {
+      socket.data.nickname = data.nickname.trim();
+    }
+    const existingUsers = [...(io.sockets.adapter.rooms.get(roomId) || [])].map(
+      (socketId) => ({
+        socketId,
+        nickname: io.sockets.sockets.get(socketId)?.data.nickname || "",
+      }),
+    );
+
+    socket.emit("room-users", existingUsers);
     socket.join(roomId);
     console.log(`Usuário ${socket.id} entrou na sala: ${roomId}`);
 
     // Avisa os outros na sala que alguém chegou
     socket.to(roomId).emit("user-joined", socket.id);
+    socket.to(roomId).emit("user-name", {
+      socketId: socket.id,
+      nickname: socket.data.nickname,
+    });
 
     // Atualiza a contagem para todos na sala
     updateRoomCount(io, roomId);

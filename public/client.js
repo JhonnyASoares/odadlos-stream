@@ -3,6 +3,7 @@ const socket = io();
 const setupScreen = document.getElementById("setup-screen");
 const streamScreen = document.getElementById("stream-screen");
 const roomInput = document.getElementById("room-input");
+const nicknameInput = document.getElementById("nickname-input");
 const joinBtn = document.getElementById("join-btn");
 const shareBtn = document.getElementById("share-btn");
 const leaveBtn = document.getElementById("leave-btn");
@@ -13,7 +14,10 @@ const roomCountElement = document.getElementById("room-count");
 
 let localStream = null;
 let peers = {};
+let peerNames = {};
+let pendingIceCandidates = {};
 let roomId = "";
+const nicknameStorageKey = "stream-nickname";
 
 const rtcConfig = {
   iceServers: [
@@ -22,8 +26,19 @@ const rtcConfig = {
   ],
 };
 
-joinBtn.addEventListener("click", () => {
-  roomId = roomInput.value.trim();
+roomInput.addEventListener("input", () => {
+  roomInput.value = roomInput.value
+    .replace(/\s/g, "_")
+    .replace(/[^A-Za-z0-9_]/g, "");
+});
+
+nicknameInput.value = localStorage.getItem(nicknameStorageKey) || "";
+nicknameInput.addEventListener("input", () => {
+  localStorage.setItem(nicknameStorageKey, nicknameInput.value);
+});
+
+function joinRoom() {
+  roomId = roomInput.value;
   if (!roomId) return alert("Digite o nome da sala!");
 
   setupScreen.classList.add("hidden");
@@ -31,11 +46,26 @@ joinBtn.addEventListener("click", () => {
   streamScreen.classList.add("d-flex");
   document.querySelector("#room-title span").innerText = roomId;
 
+  const url = new URL(window.location.href);
+  url.searchParams.set("room", roomId);
+  window.history.replaceState(null, "", url);
+
+  socket.emit("set-nickname", nicknameInput.value.trim());
   socket.emit("join-room", roomId);
+}
+
+joinBtn.addEventListener("click", joinRoom);
+
+socket.on("join-error", (message) => {
+  alert(message);
+  setupScreen.classList.remove("hidden");
+  streamScreen.classList.add("hidden");
 });
 
 leaveBtn.addEventListener("click", () => {
-  location.reload();
+  const url = new URL(window.location.href);
+  url.searchParams.delete("room");
+  window.location.assign(`${url.pathname}${url.search}${url.hash}`);
 });
 
 // Botão inteligente de Compartilhar / Parar Compartilhamento
@@ -116,12 +146,28 @@ async function sendOffer(socketId) {
 }
 
 // Eventos de Sinalização Socket.io
-socket.on("user-joined", async (socketId) => {
+socket.on("room-users", (users) => {
+  users.forEach(({ socketId, nickname }) => {
+    peerNames[socketId] = nickname || "";
+    updatePeerLabel(socketId);
+  });
+});
+
+socket.on("user-joined", async (user) => {
+  const socketId = typeof user === "string" ? user : user?.socketId;
+  const nickname = typeof user === "object" ? user?.nickname : "";
+  if (!socketId) return;
+  peerNames[socketId] = nickname || peerNames[socketId] || "";
   console.log("Novo usuário entrou:", socketId);
   const peer = createPeerConnection(socketId);
   peers[socketId] = peer;
 
   await sendOffer(socketId);
+});
+
+socket.on("user-name", ({ socketId, nickname }) => {
+  peerNames[socketId] = nickname || "";
+  updatePeerLabel(socketId);
 });
 
 socket.on("room-count", (count) => {
@@ -139,6 +185,16 @@ socket.on("offer", async ({ from, offer }) => {
 
   try {
     await peer.setRemoteDescription(new RTCSessionDescription(offer));
+    const pendingCandidates = pendingIceCandidates[from] || [];
+    delete pendingIceCandidates[from];
+    for (const candidate of pendingCandidates) {
+      try {
+        await peer.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (err) {
+        console.error("Erro ao adicionar ICE candidate:", err);
+      }
+    }
+
     const answer = await peer.createAnswer();
     await peer.setLocalDescription(answer);
     socket.emit("answer", { to: from, answer });
@@ -160,16 +216,22 @@ socket.on("answer", async ({ from, answer }) => {
 
 socket.on("ice-candidate", async ({ from, candidate }) => {
   const peer = peers[from];
-  if (peer) {
-    try {
-      await peer.addIceCandidate(new RTCIceCandidate(candidate));
-    } catch (err) {
-      console.error("Erro ao adicionar ICE candidate:", err);
-    }
+  if (!peer || !peer.remoteDescription) {
+    pendingIceCandidates[from] ??= [];
+    pendingIceCandidates[from].push(candidate);
+    return;
+  }
+
+  try {
+    await peer.addIceCandidate(new RTCIceCandidate(candidate));
+  } catch (err) {
+    console.error("Erro ao adicionar ICE candidate:", err);
   }
 });
 
 socket.on("user-disconnected", (socketId) => {
+  delete peerNames[socketId];
+  delete pendingIceCandidates[socketId];
   if (peers[socketId]) {
     peers[socketId].close();
     delete peers[socketId];
@@ -224,7 +286,7 @@ function createPeerConnection(socketId) {
       const label = document.createElement("span");
       label.className =
         "absolute bottom-3 left-3 bg-black/60 px-3 py-1 rounded text-xs font-medium";
-      label.innerText = "Amigo";
+      label.innerText = peerNames[socketId] || "Amigo";
 
       const controls = document.createElement("div");
       controls.className =
@@ -254,10 +316,12 @@ function createPeerConnection(socketId) {
       container.appendChild(label);
       container.appendChild(controls);
       videosGrid.appendChild(container);
+      playRemoteVideo(video);
     } else {
       const video = document.getElementById(videoId);
       if (video && event.streams[0]) {
         video.srcObject = event.streams[0];
+        playRemoteVideo(video);
       }
     }
   };
@@ -270,4 +334,32 @@ function createPeerConnection(socketId) {
   }
 
   return peer;
+}
+
+function playRemoteVideo(video) {
+  video.play().catch((err) => {
+    if (err.name !== "NotAllowedError") {
+      console.error("Erro ao reproduzir o vídeo remoto:", err);
+      return;
+    }
+
+    video.muted = true;
+    video.play().catch((mutedError) => {
+      console.error("Erro ao reproduzir o vídeo remoto:", mutedError);
+    });
+  });
+}
+
+function updatePeerLabel(socketId) {
+  const container = document.getElementById(`video-container-${socketId}`);
+  const label = container?.querySelector("span");
+  if (label) label.innerText = peerNames[socketId] || "Amigo";
+}
+
+const requestedRoom = new URLSearchParams(window.location.search).get("room");
+if (requestedRoom) {
+  roomInput.value = requestedRoom
+    .replace(/\s/g, "_")
+    .replace(/[^A-Za-z0-9_]/g, "");
+  if (roomInput.value) joinRoom();
 }

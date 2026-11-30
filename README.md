@@ -18,7 +18,8 @@ Desenvolvido para ser hospedado facilmente em VPS gratuitas (como a Oracle Cloud
 ## Funcionalidades
 
 - **Compartilhamento de Tela com Áudio:** Compartilhe sua tela e o áudio do sistema diretamente pelo navegador.
-- **Salas Dinâmicas por Nome:** Entre em uma sala digitando o nome dela; quem estiver na mesma sala se conecta automaticamente.
+- **Salas Dinâmicas por Nome:** Entre em uma sala digitando o nome dela; nomes aceitam letras, números e `_`, e espaços são convertidos automaticamente em `_`. O nome da sala é incluído na URL para permitir o compartilhamento de um link de convite.
+- **Apelido de Participante:** Defina um apelido na tela inicial; ele é salvo no navegador e exibido para os demais participantes durante o compartilhamento. Sem apelido, o nome exibido será “Amigo”.
 - **Controle de Volume Individual:** Ajuste o volume de cada stream de vídeo separadamente através de um slider integrado.
 - **Modo Destaque / Expandido:** Layout inteligente estilo grade que permite fixar ou maximizar qualquer tela em foco.
 - **Parada e Saída Dinâmica:** Se alguém parar de compartilhar ou sair da sala, a interface se atualiza automaticamente para todos.

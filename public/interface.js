@@ -47,6 +47,7 @@ window.changeVolume = function (videoId, volumeValue) {
   const videoElement = document.getElementById(videoId);
   if (videoElement) {
     videoElement.volume = parseFloat(volumeValue);
+    videoElement.muted = false;
   }
 };
 
