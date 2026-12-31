@@ -55,6 +55,14 @@ function joinRoom() {
 }
 
 joinBtn.addEventListener("click", joinRoom);
+setupScreen.addEventListener("keydown", (event) => {
+  if (
+    event.key === "Enter" &&
+    (event.target === roomInput || event.target === nicknameInput)
+  ) {
+    joinBtn.click();
+  }
+});
 
 socket.on("join-error", (message) => {
   alert(message);
